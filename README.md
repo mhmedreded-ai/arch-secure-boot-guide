@@ -1,53 +1,52 @@
 # دليل تفعيل Secure Boot على Arch Linux (ASUS ROG Strix G16 + CachyOS + NVIDIA Open + sbctl)
 
-مذكرة توثيقية وعملية شاملة توثّق رحلة تفعيل **UEFI Secure Boot** بنجاح على نظام **Arch Linux** في بيئة إقلاع متعدد (**Arch Linux** + **Windows** + **Fedora**) على جهاز **ASUS ROG Strix G16 (`G615JMR`)** باستخدام كيرنل `linux-cachyos`، وتعريف كارت الشاشة الموقّع `linux-cachyos-nvidia-open`، ومحمل الإقلاع **GRUB**، وأداة **`sbctl`**.
+مذكرة توثيقية وعملية شاملة تسرد **بالترتيب الزمني الكامل** رحلة الانتقال إلى كيرنل `linux-cachyos` وتعريف NVIDIA الموقّع مسبقاً، مروراً بإنقاذ النظام عبر `chroot` من Fedora عند تعطل التحديث، وتفعيل **UEFI Secure Boot** باستخدام **`sbctl`** لتشغيل أنظمة **Windows** و **Easy Anti-Cheat (Fortnite)** بجانب Linux دون تعطيل الحماية، وصولاً إلى استعادة مدخل إقلاع **Windows Boot Manager** داخل **GRUB** على جهاز **ASUS ROG Strix G16 (`G615JMR`)**.
 
 > [!NOTE]
-> تم اختبار جميع الخطوات والأوامر الواردة في هذا الدليل عملياً على الجهاز المذكور مع الحفاظ على عمل إقلاع **Windows Boot Manager** و **Fedora Linux** بشكل كامل تحت وضع **Secure Boot**.
+> جميع الخطوات والأوامر الواردة في هذا الدليل تم تطبيقها واختبارها عملياً على الجهاز المذكور مع بقاء الإقلاع الثلاثي (**Arch Linux** + **Windows** + **Fedora**) عاملاً بالكامل تحت وضع **Secure Boot**.
 
 ---
 
 ## فهرس المحتويات
 
-- [بيئة العمل ومخطط الأقسام](#بيئة-العمل-ومخطط-الأقسام)
-- [1. تثبيت كيرنل `linux-cachyos` وتعريف NVIDIA الموقّع و `sbctl` و `os-prober`](#1-تثبيت-كيرنل-linux-cachyos-وتعريف-nvidia-الموقع-و-sbctl-و-os-prober)
-- [2. إنشاء مفاتيح `sbctl` وتوقيع ملفات EFI والكيرنل](#2-إنشاء-مفاتيح-sbctl-وتوقيع-ملفات-efi-والكيرنل)
-- [3. إعداد بايوس ASUS ROG Strix G16 وتسجيل المفاتيح وتفعيل Secure Boot](#3-إعداد-بايوس-asus-rog-strix-g16-وتسجيل-المفاتيح-وتفعيل-secure-boot)
-- [4. استعادة بوت Windows في GRUB](#4-استعادة-بوت-windows-في-grub)
-- [5. قسم الطوارئ: استعادة النظام عبر `chroot` من Fedora أو Live USB](#5-قسم-الطوارئ-استعادة-النظام-عبر-chroot-من-fedora-أو-live-usb)
-- [6. مرجع سريع لأوامر التشخيص](#6-مرجع-سريع-لأوامر-التشخيص)
+- [نظرة عامة ومخطط أقسام الهارد NVMe](#نظرة-عامة-ومخطط-أقسام-الهارد-nvme)
+- [المرحلة الأولى: تغيير الكيرنل وتعريف NVIDIA](#المرحلة-الأولى-تغيير-الكيرنل-وتعريف-nvidia)
+- [المرحلة الثانية: طوارئ إنقاذ النظام من Fedora عبر chroot](#المرحلة-الثانية-طوارئ-إنقاذ-النظام-من-fedora-عبر-chroot)
+- [المرحلة الثالثة: إعداد sbctl وتفعيل Secure Boot](#المرحلة-الثالثة-إعداد-sbctl-وتفعيل-secure-boot)
+- [المرحلة الرابعة: استعادة بوت Windows في GRUB](#المرحلة-الرابعة-استعادة-بوت-windows-في-grub)
+- [مرجع سريع لأوامر التشخيص](#مرجع-سريع-لأوامر-التشخيص)
 
 ---
 
-## بيئة العمل ومخطط الأقسام
+## نظرة عامة ومخطط أقسام الهارد NVMe
 
-### مواصفات الجهاز والنظام
+### مواصفات بيئة العمل
 
 | المكوّن | التفاصيل |
 | :--- | :--- |
 | **الجهاز** | ASUS ROG Strix G16 (`G615JMR`) |
 | **المعالج (CPU)** | Intel Core i7-14650HX (مع معالج رسوميات مدمج Intel UHD Graphics) |
 | **كارت الشاشة (GPU)** | NVIDIA GeForce RTX 5060 Laptop GPU (معمارية Blackwell) |
-| **النظام الأساسي** | Arch Linux (UEFI + TPM 2.0) |
-| **الكيرنل** | `linux-cachyos` + `linux-cachyos-headers` |
-| **تعريف NVIDIA** | `linux-cachyos-nvidia-open` |
+| **الأنظمة المثبتة** | Arch Linux + Windows + Fedora (UEFI Multi-Boot + TPM 2.0) |
+| **الكيرنل المستهدف** | `linux-cachyos` + `linux-cachyos-headers` |
+| **تعريف NVIDIA** | `linux-cachyos-nvidia-open` (مبني وموقّع مسبقاً للكيرنل) |
 | **محمل الإقلاع** | GRUB 2 (`x86_64-efi` مع `--disable-shim-lock`) |
-| **إدارة مفاتيح Secure Boot** | `sbctl` (مع شهادات Microsoft مدمجة `--microsoft`) |
+| **إدارة مفاتيح Secure Boot** | `sbctl` (مع شهادات Microsoft عبر `--microsoft`) |
 
-### مخطط أقسام التخزين (`/dev/nvme0n1`)
+### مخطط أقسام القرص (`/dev/nvme0n1`)
 
 > [!IMPORTANT]
-> تأكد دائماً من أسماء الأقسام على جهازك قبل تنفيذ أي أمر تعديل أو `mount` باستخدام `lsblk -f`، فقد تختلف أرقام الأقسام من جهاز لآخر.
+> تحقق دائماً من أسماء وأرقام الأقسام على جهازك عبر `lsblk -f` قبل تنفيذ أي أمر `mount` أو `chroot`.
 
-| القسم | الحجم | نظام الملفات | التسمية / الدور |
+| القسم | الحجم | نظام الملفات | التسمية / الوظيفة |
 | :--- | :--- | :--- | :--- |
 | `/dev/nvme0n1p1` | `260M` | `vfat` (FAT32) | `SYSTEM` — قسم إقلاع Windows (`EFI System Partition`) |
-| `/dev/nvme0n1p3` | `478.1G` | `ntfs` | `OS` — قسم نظام Windows |
-| `/dev/nvme0n1p5` | `68.6G` | `btrfs` | `fedora` — قسم جذر نظام Fedora |
-| `/dev/nvme0n1p6` | `1G` | `vfat` (FAT32) | Arch `/boot` (`EFI System Partition` الخاص بـ Arch و GRUB) |
-| `/dev/nvme0n1p7` | `374.5G` | `ext4` | Arch `/` (قسم الجذر الأساسي لـ Arch Linux) |
+| `/dev/nvme0n1p3` | `478.1G` | `ntfs` | `OS` — قسم نظام Windows الأساسي |
+| `/dev/nvme0n1p5` | `68.6G` | `btrfs` | `fedora` — قسم جذر نظام Fedora (مستخدم كبيئة إنقاذ) |
+| `/dev/nvme0n1p6` | `1G` | `vfat` (FAT32) | قسم `/boot` الخاص بـ Arch Linux و GRUB (`ESP`) |
+| `/dev/nvme0n1p7` | `374.5G` | `ext4` | قسم الجذر `/` الخاص بنظام Arch Linux |
 
-للتحقق من المخطط الحالي في أي وقت:
+لعرض المخطط والتأكد منه في الطرفية:
 
 ```bash
 lsblk -f
@@ -55,16 +54,17 @@ lsblk -f
 
 ---
 
-## 1. تثبيت كيرنل `linux-cachyos` وتعريف NVIDIA الموقّع و `sbctl` و `os-prober`
+## المرحلة الأولى: تغيير الكيرنل وتعريف NVIDIA
 
-### لماذا `linux-cachyos` و `linux-cachyos-nvidia-open`؟
+### لماذا ننتقل من `nvidia-open-dkms` إلى `linux-cachyos-nvidia-open`؟
 
-1. كروت **NVIDIA RTX 50-series** (مثل RTX 5060) تعتمد على وحدات النواة مفتوحة المصدر (`nvidia-open`) بشكل إلزامي.
-2. عند تفعيل **Secure Boot**، يفرض الكيرنل وضع **Kernel Lockdown** ويرفض تحميل أي وحدة نواة (`kernel module`) غير موقّعة. استخدام حزم **DKMS** التقليدية يتطلب إعداد توقيع MOK/DKMS يدوياً عند كل تحديث للكيرنل، بينما توفر مستودعات CachyOS حزمة **`linux-cachyos-nvidia-open`** مبنية ومطابقة تماماً لإصدار الكيرنل وجاهزة للعمل دون تعارضات توقيع.
+1. **توافق Secure Boot و Easy Anti-Cheat (Fortnite):** ألعاب مثل **Fortnite** وأنظمة الحماية مثل **Easy Anti-Cheat** على Windows تفرض تفعيل **Secure Boot** و **TPM 2.0**. إبقاء Secure Boot مفعّلاً بشكل دائم على الجهاز يمنع الحاجة لتعديله من البايوس عند التبديل بين Windows و Linux.
+2. **مشكلة DKMS مع Kernel Lockdown:** عند تفعيل Secure Boot، يرفض الكيرنل تحميل أي وحدة نواة غير موقّعة. حزمة `nvidia-open-dkms` تبني التعريف محلياً دون توقيع تلقائي متكامل مع مفاتيح `sbctl`، مما يؤدي إلى فشل تحميل التعريف أو تعارض التبعيات عند الترقية.
+3. **حل CachyOS ودعم RTX 50-series:** كروت Blackwell (مثل RTX 5060) تتطلب وحدات `nvidia-open`. مستودعات CachyOS توفّر كيرنل `linux-cachyos` مع الحزمة الجاهزة **`linux-cachyos-nvidia-open`** المبنية والمطابقة تماماً لإصدار الكيرنل، فتتجنب تعارضات DKMS تماماً.
 
-### التأكد من مستودعات CachyOS في `/etc/pacman.conf`
+### 1. التأكد من تفعيل مستودعات CachyOS
 
-تأكد من وجود مستودعات CachyOS مفعّلة في `/etc/pacman.conf` (قبل `[core]`):
+تأكد من وجود مستودعات CachyOS في `/etc/pacman.conf` قبل `[core]`:
 
 ```ini
 [cachyos-v3]
@@ -80,31 +80,35 @@ Include = /etc/pacman.d/cachyos-extra-v3-mirrorlist
 Include = /etc/pacman.d/cachyos-mirrorlist
 ```
 
-### تثبيت الحزم الأساسية
+### 2. إزالة حزمة `nvidia-open-dkms` المتعارضة
 
-ثبّت الكيرنل والتعريف وأداة إدارة مفاتيح Secure Boot وأدوات اكتشاف الأنظمة الأخرى:
+قبل تثبيت حزمة CachyOS الموقّعة مسبقاً، أزل `nvidia-open-dkms` لتفادي تعارض الملفات والتبعيات دون كسر الحزم المعتمدة على `nvidia-utils`:
+
+```bash
+sudo pacman -Rdd nvidia-open-dkms
+```
+
+### 3. تثبيت `linux-cachyos` و `linux-cachyos-nvidia-open` و `sbctl` و `os-prober`
 
 ```bash
 sudo pacman -Syu linux-cachyos linux-cachyos-headers linux-cachyos-nvidia-open sbctl os-prober ntfs-3g
 ```
 
-### إعداد وحدات NVIDIA ومعاملات الإقلاع
+### 4. إعداد وحدات NVIDIA ومعاملات GRUB
 
-- تأكد في `/etc/mkinitcpio.conf` من تضمين وحدات NVIDIA داخل `MODULES` (لضمان تفعيل DRM/KMS مبكراً في `initramfs`):
+- تأكد في `/etc/mkinitcpio.conf` من وجود وحدات NVIDIA داخل `MODULES`:
 
 ```bash
 MODULES=(btrfs nvidia nvidia_modeset nvidia_uvm nvidia_drm)
 ```
 
-- وتأكد في `/etc/default/grub` من وجود معاملات نواة NVIDIA ضمن `GRUB_CMDLINE_LINUX_DEFAULT`:
+- وتأكد في `/etc/default/grub` من وجود معاملات الإقلاع ضمن `GRUB_CMDLINE_LINUX_DEFAULT`:
 
 ```text
 nvidia-drm.modeset=1 nvidia_drm.fbdev=1
 ```
 
-### تثبيت GRUB بشكل متوافق مع `sbctl` (بدون Shim)
-
-لأن `sbctl` يوقّع ملفات GRUB مباشرة بمفاتيحك الخاصة، يجب تثبيت GRUB مع تعطيل التحقق الخاص بـ Shim (`--disable-shim-lock`) وتضمين وحدة `tpm` في حال الرغبة بدعم TPM2:
+- أعد تثبيت GRUB بالعلم `--disable-shim-lock` وتضمين وحدة `tpm` ليكون متوافقاً مع التوقيع المباشر عبر `sbctl`:
 
 ```bash
 sudo grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=GRUB --modules="tpm" --disable-shim-lock
@@ -112,115 +116,153 @@ sudo grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=GRUB
 
 ---
 
-## 2. إنشاء مفاتيح `sbctl` وتوقيع ملفات EFI والكيرنل
+## المرحلة الثانية: طوارئ إنقاذ النظام من Fedora عبر chroot
 
-### فحص الحالة وإنشاء المفاتيح
+في حال انقطع تحديث الكيرنل أو تعريف NVIDIA في المنتصف (أو فشل الإقلاع بسبب نقص `vmlinuz-linux-cachyos` أو `initramfs-linux-cachyos.img`)، لا داعي لإعادة التثبيت؛ يمكنك الإقلاع إلى **Fedora** المثبّت على `/dev/nvme0n1p5` (وهو يعمل مباشرة حتى مع Secure Boot) لإصلاح Arch Linux عبر `chroot`.
 
-ابدأ بفحص حالة `sbctl` ثم أنشئ زوج مفاتيح Secure Boot الخاصة بك (PK, KEK, db):
+### 1. تركيب أقسام Arch على `/mnt`
+
+افتح الطرفية في Fedora وتأكد من الأقسام عبر `lsblk -f`، ثم نفّذ:
+
+```bash
+sudo mount /dev/nvme0n1p7 /mnt
+sudo mount /dev/nvme0n1p6 /mnt/boot
+```
+
+### 2. ربط أنظمة الملفات الوهمية ونسخ إعدادات DNS
+
+اربط `/proc` و `/sys` و `/dev` و `/run` وانسخ `/etc/resolv.conf` ليعمل الإنترنت داخل بيئة `chroot`:
+
+```bash
+sudo mount -t proc /proc /mnt/proc
+sudo mount --rbind /sys /mnt/sys
+sudo mount --make-rslave /mnt/sys
+sudo mount --rbind /dev /mnt/dev
+sudo mount --make-rslave /mnt/dev
+sudo mount --rbind /run /mnt/run
+sudo cp -L /etc/resolv.conf /mnt/etc/resolv.conf
+```
+
+> [!TIP]
+> إذا كنت تقلع من فلاشة **Arch Live USB** بدلاً من Fedora، يمكنك استبدال خطوة الربط اليدوي والدخول مباشرة بأمر واحد: `arch-chroot /mnt`.
+
+### 3. الدخول إلى بيئة `chroot` وإعادة تثبيت الكيرنل والتعريف
+
+ادخل إلى نظام Arch:
+
+```bash
+sudo chroot /mnt /bin/bash
+```
+
+ثم نفّذ خطوات الإصلاح بالترتيب:
+
+```bash
+# 1. حذف ملف القفل إذا تركه التحديث المنقطع خلفه
+rm -f /var/lib/pacman/db.lck
+
+# 2. إعادة تثبيت الكيرنل وتعريف NVIDIA الموقّع بالكامل
+pacman -S --noconfirm linux-cachyos linux-cachyos-headers linux-cachyos-nvidia-open
+
+# 3. إعادة بناء صور initramfs لجميع الكيرنلات
+mkinitcpio -P
+
+# 4. إعادة توليد إعدادات GRUB
+grub-mkconfig -o /boot/grub/grub.cfg
+```
+
+*(ملاحظة: بعد إعداد `sbctl` في المرحلة الثالثة، احرص في أي عملية إنقاذ مستقبلية على تشغيل `sbctl sign-all && sbctl verify` قبل الخروج من `chroot` لضمان توقيع الملفات المستعادة).*
+
+### 4. الخروج من `chroot` وفك الربط وإعادة التشغيل
+
+```bash
+exit
+sudo umount -R /mnt
+sudo reboot
+```
+
+---
+
+## المرحلة الثالثة: إعداد sbctl وتفعيل Secure Boot
+
+### 1. إنشاء مفاتيح `sbctl` وفحص الملفات
+
+بعد الإقلاع المستقر إلى Arch Linux بكيرنل `linux-cachyos`، أنشئ مفاتيح Secure Boot الخاصة بك (PK, KEK, db) وافحص الملفات التي تحتاج توقيعاً:
 
 ```bash
 sudo sbctl status
 sudo sbctl create-keys
-```
-
-افحص الملفات الحالية غير الموقّعة في قسم `/boot`:
-
-```bash
 sudo sbctl verify
 ```
 
-### توقيع ملفات GRUB و EFI والكيرنل وحفظها للتوقيع التلقائي
+### 2. توقيع ملفات GRUB و EFI والكيرنل
 
-استخدم العلم **`-s`** (`--save`) مع أمر `sbctl sign` لكي تُضاف مسارات الملفات إلى قاعدة بيانات `sbctl`؛ وبذلك يقوم خطّاف باكمان التلقائي (`/usr/share/libalpm/hooks/zz-sbctl.hook`) وخطّاف `mkinitcpio` بإعادة توقيع الكيرنل وملفات EFI تلقائياً بعد كل تحديث مستقبلي:
+استخدم العلم **`-s`** (`--save`) لتسجيل الملفات في قاعدة بيانات `sbctl` بحيث تتولى خطافات Pacman (`/usr/share/libalpm/hooks/zz-sbctl.hook`) و `mkinitcpio` إعادة التوقيع تلقائياً عند كل تحديث مستقبلي:
 
 ```bash
-# توقيع ملفات GRUB و EFI الأساسية
+# توقيع ملفات GRUB و EFI
 sudo sbctl sign -s /boot/EFI/GRUB/grubx64.efi
 sudo sbctl sign -s /boot/EFI/BOOT/BOOTX64.EFI
 sudo sbctl sign -s /boot/grub/x86_64-efi/core.efi
 sudo sbctl sign -s /boot/grub/x86_64-efi/grub.efi
 
-# توقيع كيرنل CachyOS
+# توقيع كيرنل CachyOS (والكيرنل القياسي كخيار احتياطي)
 sudo sbctl sign -s /boot/vmlinuz-linux-cachyos
-
-# (اختياري) توقيع الكيرنل القياسي كنسخة احتياطية
 sudo sbctl sign -s /boot/vmlinuz-linux
 ```
 
-تحقق من قائمة الملفات المسجّلة للتوقيع التلقائي وحالة التوقيع:
+تأكد من حفظ وتوقيع كافة الملفات بنجاح:
 
 ```bash
 sudo sbctl list-files
 sudo sbctl verify
 ```
 
-> [!TIP]
-> يجب أن تظهر علامة التحقق الصحيحة (`✓`) بجانب جميع ملفات `.efi` و `vmlinuz-*` قبل الانتقال إلى خطوة البايوس وتسجيل المفاتيح.
+### 3. إعداد بايوس ASUS ROG (وضع Setup Mode)
 
----
-
-## 3. إعداد بايوس ASUS ROG Strix G16 وتسجيل المفاتيح وتفعيل Secure Boot
-
-تتم هذه المرحلة على خطوتين في البايوس لضمان الانتقال إلى **Setup Mode** ثم تسجيل المفاتيح من داخل Linux وأخيراً تفعيل **Secure Boot**.
-
-### الخطوة أ: مسح المفاتيح القديمة (Reset To Setup Mode)
-
-1. أعد تشغيل الجهاز مباشرة إلى واجهة UEFI/BIOS:
+أعد التشغيل إلى إعدادات البايوس:
 
 ```bash
 systemctl reboot --firmware-setup
 ```
 
-*(أو اضغط `F2` بشكل متكرر عند إقلاع الجهاز).*
+*(أو اضغط `F2` عند بدء التشغيل)*، ثم اتبع المسار التالي بدقة:
 
-2. اضغط **`F7`** للدخول إلى **Advanced Mode**.
-3. انتقل إلى تبويب **`Security`** ← **`Secure Boot`**.
-4. تأكد من أن **`OS Type`** مضبوط على **`Windows UEFI mode`**.
-5. ادخل إلى **`Key Management`**.
-6. اختر **`Reset To Setup Mode`** (أو **`Clear Secure Boot Keys`** حسب إصدار البايوس) ووافق على المسح حتى يتغيّر وضع المفاتيح إلى **Setup Mode**.
-7. اضغط **`F10`** لحفظ الإعدادات والخروج (`Save & Exit`) والعودة إلى Arch Linux.
+1. اضغط **`F7`** للدخول إلى **Advanced Mode**.
+2. انتقل إلى **`Security`** ← **`Secure Boot`**.
+3. تأكد أن **`OS Type`** مضبوط على **`Windows UEFI mode`**.
+4. **أبقِ `Secure Boot Control` مغلقاً مؤقتاً (`Disabled`)** في هذه الخطوة.
+5. ادخل إلى **`Key Management`** ← اختر **`Reset To Setup Mode`** وأكّد المسح.
+6. اضغط **`F10`** (`Save & Exit`) للعودة إلى Arch Linux.
 
-### الخطوة ب: تسجيل المفاتيح مع شهادات Microsoft من داخل Arch
+### 4. تسجيل المفاتيح مع شهادات مايكروسوفت
 
-بعد الإقلاع إلى Arch Linux، تأكد أن `Setup Mode` مفعّل (Enabled):
+> [!CAUTION]
+> **لماذا `--microsoft` إلزامي؟**
+> تمرير `--microsoft` يدمج شهادات Microsoft (KEK و db) بجانب مفاتيحك الخاصة. بدونها سيفشل إقلاع **Windows Boot Manager** (وبالتالي لن تعمل ألعاب **Easy Anti-Cheat / Fortnite**) وكذلك **Fedora (`shimx64.efi`)**، كما أن العديد من تعريفات **UEFI / GOP Option ROM** لكروت الشاشة على اللابتوب موقّعة بشهادة Microsoft Third Party UEFI CA وحذفها قد يسبب شاشة سوداء قبل الإقلاع.
+
+بعد الدخول إلى Arch Linux، تأكد أن `Setup Mode` مفعّل ثم سجّل المفاتيح:
 
 ```bash
 sudo sbctl status
-```
-
-> [!CAUTION]
-> **أهمية خيار `--microsoft`:**
-> يجب تمرير العلم `--microsoft` عند تسجيل المفاتيح إذا كنت تستخدم إقلاعاً متعدداً أو تعتمد على وحدات/برمجيات UEFI الموقّعة بشهادات Microsoft:
-> - بدون شهادات Microsoft، لن يقلع **Windows Boot Manager** ولا **Fedora (`shimx64.efi`)**.
-> - الأهم من ذلك على أجهزة اللابتوب الحديثة: بعض تعريفات **GOP / Option ROM** الخاصة بكارت الشاشة (BIOS/UEFI Firmware) موقّعة بمفاتيح Microsoft Third Party UEFI CA، وحذفها قد يؤدي إلى شاشة سوداء عند الإقلاع قبل تحميل النظام.
-
-نفّذ أمر تسجيل المفاتيح مع شهادات مايكروسوفت:
-
-```bash
 sudo sbctl enroll-keys --microsoft
 ```
 
-تحقق من نجاح التسجيل:
+### 5. التفعيل النهائي لـ Secure Boot والتحقق
+
+1. ادخل إلى البايوس مرة أخرى عبر **`F2`** ← **`F7`** ← **`Security`** ← **`Secure Boot`**.
+2. غيّر **`Secure Boot Control`** إلى **`Enabled`**.
+3. تأكد من تحوّل الوضع في `Key Management` إلى **`User Mode`**.
+4. اضغط **`F10`** (`Save & Exit`) وأقلع إلى Arch Linux.
+
+تحقق من نجاح التفعيل الكامل وعمل تعريف NVIDIA:
 
 ```bash
 sudo sbctl status
+bootctl status | grep -i "Secure Boot"
+nvidia-smi
 ```
 
-### الخطوة ج: تفعيل Secure Boot Control والتحقق النهائي
-
-1. ادخل إلى البايوس مرة أخرى (`systemctl reboot --firmware-setup` أو `F2`).
-2. اضغط **`F7`** ← **`Security`** ← **`Secure Boot`**.
-3. غيّر خيار **`Secure Boot Control`** إلى **`Enabled`**.
-4. تأكد في **`Key Management`** أن الحالة أصبحت **`User Mode`**.
-5. اضغط **`F10`** لحفظ الإعدادات والإقلاع إلى Arch Linux.
-
-بعد الدخول إلى Arch Linux، تحقّق من التفعيل الكامل ومن عمل تعريف NVIDIA:
-
-```bash
-sudo sbctl status
-```
-
-مثال للمخرجات المتوقعة:
+مثال لمخرجات `sudo sbctl status` السليمة:
 
 ```text
 Installed:      ✓ sbctl is installed
@@ -230,22 +272,15 @@ Secure Boot:    ✓ Enabled
 Vendor Keys:    microsoft
 ```
 
-وتحقّق أيضاً عبر `bootctl` و `nvidia-smi`:
-
-```bash
-bootctl status | grep -i "Secure Boot"
-nvidia-smi
-```
-
 ---
 
-## 4. استعادة بوت Windows في GRUB
+## المرحلة الرابعة: استعادة بوت Windows في GRUB
 
-بعد إعادة بناء إعدادات GRUB أو عزل أقسام EFI، قد يختفي خيار **Windows Boot Manager** إذا لم يكن قسم إقلاع الويندوز (`/dev/nvme0n1p1`) مُركّباً (mounted) أثناء تشغيل `grub-mkconfig` أو إذا كان `os-prober` معطّلاً.
+بعد إعادة بناء إعدادات GRUB أو عزل أقسام EFI، قد لا يظهر خيار **Windows Boot Manager** تلقائياً إذا لم يكن قسم EFI الخاص بالويندوز (`/dev/nvme0n1p1`) مُركّباً وقت تشغيل `grub-mkconfig`.
 
-### 1. التأكد من تثبيت `os-prober` وتفعيله في GRUB
+### 1. التأكد من تثبيت `os-prober` وتفعيله في `/etc/default/grub`
 
-تأكد من تثبيت الحزمة:
+تحقق من تثبيت الحزمة:
 
 ```bash
 pacman -Q os-prober
@@ -257,143 +292,41 @@ pacman -Q os-prober
 GRUB_DISABLE_OS_PROBER=false
 ```
 
-### 2. عمل Mount مؤقت لقسم EFI الخاص بـ Windows
+### 2. عمل `mount` مؤقت لقسم إقلاع الويندوز وتحديث GRUB
 
-أنشئ مجلداً مؤقتاً واربط عليه قسم `/dev/nvme0n1p1` بوضع القراءة فقط (`-o ro`) لتجنب أي تعديل غير مقصود على ملفات الويندوز:
+ركّب `/dev/nvme0n1p1` بوضع القراءة فقط (`-o ro`) على `/mnt/win-efi` ثم أعد توليد ملف إعدادات GRUB:
 
 ```bash
 sudo mkdir -p /mnt/win-efi
 sudo mount -o ro /dev/nvme0n1p1 /mnt/win-efi
-```
-
-### 3. تحديث إعدادات GRUB والتأكد من التقاط Windows
-
-شغّل `grub-mkconfig` وراقب المخرجات للتأكد من ظهور السطر الخاص بـ Windows Boot Manager:
-
-```bash
 sudo grub-mkconfig -o /boot/grub/grub.cfg
 ```
 
-المخرج المتوقع يتضمن:
+تأكد من ظهور السطر التالي في مخرجات `grub-mkconfig`:
 
 ```text
 Found Windows Boot Manager on /dev/nvme0n1p1@/EFI/Microsoft/Boot/bootmgfw.efi
 ```
 
-### 4. فك الربط وحذف المجلد المؤقت
+### 3. فك الربط وحذف المجلد المؤقت
 
 ```bash
 sudo umount /mnt/win-efi
 sudo rmdir /mnt/win-efi
 ```
 
-> [!NOTE]
-> بفضل تسجيل المفاتيح باستخدام `sbctl enroll-keys --microsoft`، سيعمل خيار **Windows Boot Manager** من قائمة GRUB بسلاسة تامة حتى مع تفعيل **Secure Boot**.
+بذلك تكون جميع الأنظمة (**Arch Linux** بكيرنل `linux-cachyos` وتعريف `nvidia-open` الموقّع، و **Windows**، و **Fedora**) متاحة من قائمة GRUB وتعمل بسلاسة مع تفعيل **Secure Boot**.
 
 ---
 
-## 5. قسم الطوارئ: استعادة النظام عبر `chroot` من Fedora أو Live USB
+## مرجع سريع لأوامر التشخيص
 
-في حال انقطع تحديث الكيرنل بشكل مفاجئ (انقطاع كهرباء، تجمد الجهاز، أو إغلاق التحديث قبل انتهاء `mkinitcpio` وخطّاف التوقيع `sbctl`)، قد لا يجد GRUB ملف `vmlinuz-linux-cachyos` أو `initramfs-linux-cachyos.img`، أو قد يكون الملف غير موقّع فيرفض Secure Boot إقلاعه.
-
-يمكنك استعادة النظام بالكامل خلال دقائق عبر الدخول إلى **Fedora** (الذي يقلع بشكل طبيعي عبر Shim حتى مع تفعيل Secure Boot) أو عبر **Arch Linux Live USB**.
-
-### الخطوة 1: تجهيز نقطة التركيب (`mount`)
-
-بعد الإقلاع إلى Fedora أو Arch Live USB، افتح الطرفية وتحقّق أولاً من أسماء الأقسام:
-
-```bash
-lsblk -f
-```
-
-ركّب قسم جذر Arch (`/dev/nvme0n1p7`) ثم قسم `/boot` (`/dev/nvme0n1p6`):
-
-```bash
-sudo mkdir -p /mnt/arch
-sudo mount /dev/nvme0n1p7 /mnt/arch
-sudo mount /dev/nvme0n1p6 /mnt/arch/boot
-```
-
-### الخطوة 2: الدخول إلى بيئة `chroot`
-
-اختر الطريقة المناسبة لبيئة الإنقاذ التي أقلعت منها:
-
-#### الخيار أ: الدخول من نظام Fedora (ربط أنظمة الملفات الوهمية يدوياً)
-
-```bash
-sudo mount -t proc /proc /mnt/arch/proc
-sudo mount --rbind /sys /mnt/arch/sys
-sudo mount --make-rslave /mnt/arch/sys
-sudo mount --rbind /dev /mnt/arch/dev
-sudo mount --make-rslave /mnt/arch/dev
-sudo mount --rbind /run /mnt/arch/run
-
-# لضمان عمل الإنترنت (DNS) داخل chroot عند تحميل الحزم عبر pacman
-sudo cp -L /etc/resolv.conf /mnt/arch/etc/resolv.conf
-
-# الدخول إلى بيئة Arch
-sudo chroot /mnt/arch /bin/bash
-```
-
-> [!TIP]
-> إذا احتجت داخل `chroot` إلى إعادة تشغيل `grub-install` أو التعامل مع متغيرات UEFI، تأكد من ربط `efivarfs` قبل أو داخل الجلسة:
-> `mount -t efivarfs efivarfs /sys/firmware/efi/efivars` (في حال لم يكن مربوطاً عبر `--rbind /sys`).
-
-#### الخيار ب: الدخول من Arch Live USB
-
-إذا أقلعت من فلاشة Arch Live، الأمر أسهل عبر أداة `arch-chroot`:
-
-```bash
-arch-chroot /mnt/arch
-```
-
-### الخطوة 3: إصلاح الحزم وإعادة بناء الكيرنل وتوقيعه داخل `chroot`
-
-نفّذ الأوامر التالية داخل بيئة `chroot` بالترتيب:
-
-```bash
-# 1. إزالة ملف القفل إذا تركه التحديث المنقطع خلفه
-rm -f /var/lib/pacman/db.lck
-
-# 2. إعادة تثبيت الكيرنل وتعريف NVIDIA الموقّع
-pacman -Syu --noconfirm linux-cachyos linux-cachyos-headers linux-cachyos-nvidia-open
-
-# 3. إعادة بناء صور initramfs لجميع الكيرنلات
-mkinitcpio -P
-
-# 4. إعادة توقيع جميع ملفات EFI والكيرنل والتحقق منها
-sbctl sign-all
-sbctl verify
-
-# 5. إعادة توليد ملف إعدادات GRUB
-grub-mkconfig -o /boot/grub/grub.cfg
-```
-
-*(اختياري — فقط إذا تضرّر ملف GRUB EFI نفسه في `/boot/EFI/GRUB/grubx64.efi`):*
-
-```bash
-grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=GRUB --modules="tpm" --disable-shim-lock
-sbctl sign-all
-grub-mkconfig -o /boot/grub/grub.cfg
-```
-
-### الخطوة 4: الخروج النظيف وإعادة التشغيل
-
-```bash
-exit
-sudo umount -R /mnt/arch
-sudo reboot
-```
-
----
-
-## 6. مرجع سريع لأوامر التشخيص
-
-| الأمر | الوظيفة |
+| الأمر | الغرض |
 | :--- | :--- |
-| `sudo sbctl status` | عرض حالة Secure Boot و Setup Mode و Vendor Keys |
-| `sudo sbctl verify` | فحص توقيع جميع ملفات EFI والكيرنل داخل `/boot` |
-| `sudo sbctl list-files` | عرض قائمة الملفات المسجّلة لإعادة التوقيع التلقائي |
-| `sudo sbctl sign-all` | إعادة توقيع كافة الملفات المسجّلة يدوياً |
-| `efibootmgr -v` | عرض ترتيب ومدخلات الإقلاع في UEFI |
-| `nvidia-smi` | التأكد من تحميل تعريف NVIDIA بنجاح تحت Secure Boot |
+| `sudo sbctl status` | التحقق من حالة Secure Boot و Setup Mode و Vendor Keys |
+| `sudo sbctl verify` | التأكد من توقيع جميع ملفات EFI والكيرنل في `/boot` |
+| `sudo sbctl list-files` | عرض قائمة الملفات المحفوظة لإعادة التوقيع التلقائي |
+| `sudo sbctl sign-all` | إعادة توقيع جميع الملفات المسجّلة يدوياً |
+| `bootctl status` | التحقق من حالة `Secure Boot` على مستوى systemd/UEFI |
+| `efibootmgr -v` | عرض مدخلات وترتيب الإقلاع في UEFI |
+| `nvidia-smi` | التحقق من تحميل تعريف `nvidia-open` وعمل كارت RTX 5060 |
